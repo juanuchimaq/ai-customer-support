@@ -6,7 +6,7 @@ from httplib2 import ServerNotFoundError
 from app.config import settings
 from app.db import is_dns_error, ticket_ids_by_thread
 from app.gmail import Gmail
-from app.pipeline import handle_message, save_sent_reply
+from app.pipeline import handle_message
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("poller")
@@ -25,12 +25,11 @@ def poll_once() -> int:
     handled = 0
     for message_id in message_ids:
         try:
-            handle_message(gmail, message_id)
+            if handle_message(gmail, message_id):
+                handled += 1
         except Exception as error:
             # One bad email must not stop the loop.
             log_failure(error, f"Failed to process {message_id}")
-        else:
-            handled += 1
     # Inbox processing can create the ticket for a reply that's already in Sent.
     tickets = ticket_ids_by_thread()
     if tickets:
@@ -39,11 +38,10 @@ def poll_once() -> int:
             if ticket_id is None:
                 continue
             try:
-                save_sent_reply(gmail, message["id"], ticket_id)
+                if handle_message(gmail, message["id"], reply_ticket_id=ticket_id):
+                    handled += 1
             except Exception as error:
                 log_failure(error, f"Failed to save outgoing message {message['id']}")
-            else:
-                handled += 1
     return handled
 
 

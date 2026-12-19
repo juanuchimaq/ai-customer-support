@@ -23,16 +23,22 @@ def connect() -> psycopg.Connection:
 
 
 def start_event(gmail_message_id: str) -> dict | None:
-    """Claim a message. Returns None when it is already handled or in progress."""
+    """Claim a message or return its completed state for a Gmail label retry."""
     with connect() as conn:
-        return conn.execute(
+        event = conn.execute(
             """
             insert into events (gmail_message_id) values (%s)
             on conflict (gmail_message_id) do update
               set attempts = events.attempts + 1, status = 'processing', error = null
               where events.status = 'failed'
-            returning id, attempts
+            returning id, attempts, status
             """,
+            (gmail_message_id,),
+        ).fetchone()
+        if event is not None:
+            return event
+        return conn.execute(
+            "select status from events where gmail_message_id = %s and status in ('processed', 'skipped')",
             (gmail_message_id,),
         ).fetchone()
 
@@ -48,7 +54,7 @@ def finish_event(event_id: int, status: str, result: dict) -> None:
 def fail_event(event_id: int, error: str) -> None:
     with connect() as conn:
         conn.execute(
-            "update events set status = 'failed', error = %s where id = %s",
+            "update events set status = 'failed', error = %s where id = %s and status = 'processing'",
             (error, event_id),
         )
 
