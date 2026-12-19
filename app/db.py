@@ -1,3 +1,5 @@
+import time
+
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -5,7 +7,18 @@ from psycopg.types.json import Jsonb
 from app.config import settings
 
 
+def is_dns_error(error: Exception) -> bool:
+    return isinstance(error, psycopg.OperationalError) and str(error).startswith("failed to resolve host ")
+
+
 def connect() -> psycopg.Connection:
+    for delay in (1, 3):
+        try:
+            return psycopg.connect(settings.database_url, autocommit=True, row_factory=dict_row)
+        except psycopg.OperationalError as error:
+            if not is_dns_error(error):
+                raise
+            time.sleep(delay)
     return psycopg.connect(settings.database_url, autocommit=True, row_factory=dict_row)
 
 
@@ -52,6 +65,12 @@ def upsert_ticket(gmail_thread_id: str, customer_email: str, subject: str) -> in
             (gmail_thread_id, customer_email, subject),
         ).fetchone()
         return row["id"]
+
+
+def ticket_ids_by_thread() -> dict[str, int]:
+    with connect() as conn:
+        rows = conn.execute("select gmail_thread_id, id from tickets")
+        return {row["gmail_thread_id"]: row["id"] for row in rows}
 
 
 def update_ticket(

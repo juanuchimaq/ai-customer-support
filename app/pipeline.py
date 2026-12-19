@@ -34,3 +34,11 @@ def process(gmail: Gmail, message_id: str) -> tuple[str, dict]:
     ticket_id = db.upsert_ticket(message["threadId"], sender, headers.get("subject", ""))
     db.save_message(ticket_id, message_id, "in", sender, get_body(message))
     return "processed", {"action": "saved"}
+
+
+def save_sent_reply(gmail: Gmail, message_id: str, ticket_id: int) -> None:
+    message = gmail.get_message(message_id)
+    sender = parseaddr(get_headers(message).get("from", ""))[1] or gmail.address
+    db.save_message(ticket_id, message_id, "out", sender, get_body(message))
+    gmail.add_label(message_id, PROCESSED_LABEL)
+    logger.info("Saved outgoing message %s to ticket %s", message_id, ticket_id)

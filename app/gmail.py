@@ -43,6 +43,24 @@ class Gmail:
         ).execute()
         return [message["id"] for message in response.get("messages", [])]
 
+    def list_pending_sent(self) -> list[dict]:
+        # Collect IDs before adding labels, so the result set doesn't shrink mid-page.
+        messages = []
+        page_token = None
+        while True:
+            response = self.users.messages().list(
+                userId="me",
+                labelIds=["SENT"],
+                q=f"-label:{PROCESSED_LABEL}",
+                maxResults=500,
+                pageToken=page_token,
+                fields="messages(id,threadId),nextPageToken",
+            ).execute()
+            messages.extend(response.get("messages", []))
+            page_token = response.get("nextPageToken")
+            if not page_token:
+                return messages
+
     def get_message(self, message_id: str) -> dict:
         return self.users.messages().get(userId="me", id=message_id, format="full").execute()
 
